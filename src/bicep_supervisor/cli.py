@@ -82,7 +82,7 @@ def _escalate(code: str, feedback: str) -> tuple[str, str | None]:
 @app.command()
 def generate(
     request: Annotated[str, typer.Argument(help="Natural-language Bicep request")],
-    max_attempts: Annotated[int, typer.Option("--max-attempts", min=1)] = 3,
+    max_attempts: Annotated[int | None, typer.Option("--max-attempts", min=1)] = None,
     skip_judge: Annotated[bool, typer.Option("--skip-judge")] = False,
     verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
 ) -> None:
@@ -180,4 +180,3 @@ def show_log(path: Annotated[Path, typer.Argument(exists=True, file_okay=False)]
 
 if __name__ == "__main__":
     app()
-
