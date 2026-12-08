@@ -151,9 +151,6 @@ activemq-data/
 
 # Environments
 .env
-.cache/
-.test-cache/
-reports/
 .envrc
 .venv
 env/
