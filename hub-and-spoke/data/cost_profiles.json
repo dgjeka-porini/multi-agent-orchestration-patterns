@@ -1,0 +1,58 @@
+{
+  "lisbon": {
+    "travel_from": {
+      "milan": 140,
+      "london": 120,
+      "paris": 150
+    },
+    "accommodation_per_night": {
+      "budget": 55,
+      "mid": 95,
+      "premium": 180
+    },
+    "daily_food": 35,
+    "daily_transport": 8
+  },
+  "barcelona": {
+    "travel_from": {
+      "milan": 110,
+      "london": 130,
+      "paris": 120
+    },
+    "accommodation_per_night": {
+      "budget": 60,
+      "mid": 105,
+      "premium": 190
+    },
+    "daily_food": 38,
+    "daily_transport": 9
+  },
+  "rome": {
+    "travel_from": {
+      "milan": 55,
+      "london": 135,
+      "paris": 140
+    },
+    "accommodation_per_night": {
+      "budget": 50,
+      "mid": 90,
+      "premium": 175
+    },
+    "daily_food": 40,
+    "daily_transport": 8
+  },
+  "porto": {
+    "travel_from": {
+      "milan": 150,
+      "london": 115,
+      "paris": 145
+    },
+    "accommodation_per_night": {
+      "budget": 45,
+      "mid": 80,
+      "premium": 150
+    },
+    "daily_food": 30,
+    "daily_transport": 7
+  }
+}
