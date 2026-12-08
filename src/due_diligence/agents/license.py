@@ -17,6 +17,7 @@ class LicenseAgent:
             if exc.status_code != 404:
                 raise
             return LicenseReview(
+                score=1,
                 findings=(
                     Finding(
                         severity="high",
@@ -37,4 +38,10 @@ class LicenseAgent:
                     detail="GitHub could not identify an SPDX license for the repository.",
                 ),
             )
-        return LicenseReview(spdx_id=spdx_id, path=path, findings=findings)
+        valid_license = bool(spdx_id and spdx_id != "NOASSERTION")
+        return LicenseReview(
+            spdx_id=spdx_id,
+            path=path,
+            findings=findings,
+            score=5 if valid_license else 1,
+        )

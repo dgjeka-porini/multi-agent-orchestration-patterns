@@ -12,6 +12,7 @@ from due_diligence.contracts import (
     RepositoryRef,
     RiskAnalysis,
     SecurityReview,
+    StructureReview,
 )
 from due_diligence.orchestrators.code_analysis import CodeAnalysisOrchestrator
 from due_diligence.orchestrators.risk import RiskOrchestrator
@@ -36,14 +37,16 @@ class Agent:
 @pytest.mark.asyncio
 async def test_suborchestrator_preserves_partial_failure() -> None:
     orchestrator = CodeAnalysisOrchestrator(
+        Agent("structure", StructureReview(file_count=2)),
         Agent("dependency", error=RuntimeError("dependency service unavailable")),
         Agent("documentation", DocumentationReview(has_readme=True)),
-        Agent("maintenance", MaintenanceReview(recent_commits=3)),
     )
     result = await orchestrator.analyze(REPOSITORY)
     assert result.dependency is None
     assert result.documentation and result.documentation.has_readme
-    assert result.maintenance and result.maintenance.recent_commits == 3
+    assert result.structure and result.structure.file_count == 2
+    assert result.status == "partial"
+    assert result.missing == ("dependency",)
     assert result.failures[0].specialist == "dependency"
 
 
@@ -60,12 +63,13 @@ async def test_risk_agents_are_parallel() -> None:
 
     orchestrator = RiskOrchestrator(
         BlockingAgent("security", SecurityReview()),
+        BlockingAgent("maintenance", MaintenanceReview(recent_commits=3)),
         BlockingAgent("license", LicenseReview(spdx_id="MIT")),
     )
     task = asyncio.create_task(orchestrator.analyze(REPOSITORY))
     for _ in range(3):
         await asyncio.sleep(0)
-    assert set(starts) == {"security", "license"}
+    assert set(starts) == {"security", "maintenance", "license"}
     gate.set()
     result = await task
     assert result.security and result.license
@@ -81,6 +85,9 @@ async def test_top_orchestrator_only_consumes_coordinator_contracts() -> None:
         markdown="test",
         code=code,
         risk=risk,
+        overall_score=3,
+        recommendation="proceed-with-conditions",
+        total_seconds=0,
     )
 
     class Coordinator:
@@ -94,9 +101,11 @@ async def test_top_orchestrator_only_consumes_coordinator_contracts() -> None:
             return self.value
 
     class Writer:
-        async def write(self, received_code, received_risk):
+        async def write(self, received_code, received_risk, trace, total_seconds):
             assert received_code == code
             assert received_risk == risk
+            assert len(trace) == 1
+            assert total_seconds >= 0
             return expected
 
     code_coordinator = Coordinator(code)

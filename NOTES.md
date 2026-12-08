@@ -18,10 +18,33 @@ FoundryChatClient(
 Agent Framework imports (`Agent` and `tool`) and `FoundryChatClient` are lazy imports. Thus
 normal package use and unit tests can run without optional cloud authentication.
 
+Verified installed package/import names for this implementation were:
+
+- distribution: `agent-framework-foundry`
+- `from agent_framework import Agent, tool`
+- `from agent_framework.foundry import FoundryChatClient`
+- `from azure.identity.aio import DefaultAzureCredential`
+
+Verification caveat: a live fetch of Microsoft Learn was unavailable during implementation,
+so the checked facts came from search snippets plus the locally installed package
+introspection. The `Agent.as_tool()` signature, especially `name`, `description`, and
+argument naming, has shown version drift risk; recheck it against both the installed
+`agent-framework` version and current Learn documentation before a major upgrade.
+
+Dependency age detection is deliberately offline and heuristic: `==x.y.z`, `===x.y.z`,
+or npm/go `@v?x.y.z` is pinned; ranges or bare names are unpinned. Major 0 and 1
+declarations with an explicit lower bound/range are called "obviously old." This is not an
+advisory or vulnerability assessment and can flag intentionally stable packages.
+
+The optional CLI path uses an `@tool` function for grounded report facts and exposes a
+reviewer through `Agent.as_tool()`, matching the framework's agent-as-tool API. A parent
+Foundry hub delegates review to that child and requests a structured result.
+
 References:
 
 - <https://learn.microsoft.com/en-us/agent-framework/agents/structured-outputs>
 - <https://learn.microsoft.com/en-us/agent-framework/get-started/your-first-agent>
+- <https://learn.microsoft.com/en-us/agent-framework/user-guide/agents/agent-tools>
 
 ## GitHub REST (checked 2026-12-08)
 
@@ -33,8 +56,8 @@ such header exists, GitHub recommends at least one minute, then increasing waits
 continued failures. Exceptions expose the classified limit and computed wait rather than
 silently sleeping or pretending that the request succeeded.
 
-`If-None-Match` and `ETag` provide conditional caching. A 304 reuses the existing in-memory
-payload and refreshes its TTL.
+`If-None-Match` and `ETag` provide conditional caching. A 304 reuses the persisted payload
+and refreshes its TTL. Cache entries live in a configurable project-local directory.
 
 References:
 

@@ -12,10 +12,24 @@ P = ParamSpec("P")
 R = TypeVar("R")
 
 
-def configure_tracing(enabled: bool) -> None:
+def configure_tracing(
+    enabled: bool, applicationinsights_connection_string: str | None = None
+) -> None:
     if enabled and not isinstance(trace.get_tracer_provider(), TracerProvider):
         provider = TracerProvider()
-        provider.add_span_processor(SimpleSpanProcessor(ConsoleSpanExporter()))
+        exporter = None
+        if applicationinsights_connection_string:
+            try:
+                from azure.monitor.opentelemetry.exporter import AzureMonitorTraceExporter
+
+                exporter = AzureMonitorTraceExporter(
+                    connection_string=applicationinsights_connection_string
+                )
+            except ImportError as exc:
+                raise RuntimeError(
+                    "Install the 'telemetry' extra to export traces to Application Insights"
+                ) from exc
+        provider.add_span_processor(SimpleSpanProcessor(exporter or ConsoleSpanExporter()))
         trace.set_tracer_provider(provider)
 
 

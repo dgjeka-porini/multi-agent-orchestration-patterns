@@ -1,6 +1,10 @@
 import asyncio
+import base64
+import hashlib
+import json
 import time
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -68,8 +72,13 @@ class GitHubClient:
         self._semaphore = asyncio.Semaphore(settings.github_max_concurrent_requests)
         self._cache: dict[str, GitHubCacheEntry] = {}
         self._cache_ttl = settings.github_cache_ttl_seconds
+        self._cache_dir = Path(settings.github_cache_dir)
+        self._cache_dir.mkdir(parents=True, exist_ok=True)
         self._request_limit = settings.github_max_requests
         self._max_bytes = settings.github_max_response_bytes
+        self._max_file_downloads = settings.github_max_file_downloads
+        self._max_file_bytes = settings.github_max_file_bytes
+        self._downloaded_paths: set[str] = set()
         self._requests = 0
         self._sleep = sleep
 
@@ -79,6 +88,14 @@ class GitHubClient:
     @property
     def request_count(self) -> int:
         return self._requests
+
+    @property
+    def max_file_bytes(self) -> int:
+        return self._max_file_bytes
+
+    @property
+    def max_file_downloads(self) -> int:
+        return self._max_file_downloads
 
     @traced("github.get")
     async def get_json(
@@ -91,8 +108,10 @@ class GitHubClient:
     ) -> Any:
         request = self._client.build_request("GET", path.lstrip("/"), params=params)
         key = str(request.url)
-        cached = self._cache.get(key)
-        now = time.monotonic()
+        cached = self._cache.get(key) or self._read_cache(key)
+        if cached:
+            self._cache[key] = cached
+        now = time.time()
         if cached and not refresh and cached.expires_at > now:
             return cached.data
 
@@ -109,7 +128,8 @@ class GitHubClient:
                 self._requests += 1
                 response = await self._client.get(path.lstrip("/"), params=params, headers=headers)
             if response.status_code == 304 and cached:
-                cached.expires_at = time.monotonic() + self._cache_ttl
+                cached.expires_at = time.time() + self._cache_ttl
+                self._write_cache(key, cached)
                 return cached.data
             if len(response.content) > self._max_bytes:
                 raise GitHubError(
@@ -132,8 +152,9 @@ class GitHubClient:
             except ValueError as exc:
                 raise GitHubError("GitHub returned a non-JSON response") from exc
             self._cache[key] = GitHubCacheEntry(
-                data, response.headers.get("ETag"), time.monotonic() + self._cache_ttl
+                data, response.headers.get("ETag"), time.time() + self._cache_ttl
             )
+            self._write_cache(key, self._cache[key])
             return data
         assert last_error is not None
         raise last_error
@@ -147,17 +168,69 @@ class GitHubClient:
         )
 
     async def contents(self, owner: str, repo: str, path: str) -> dict[str, Any]:
-        return await self.get_json(f"repos/{owner}/{repo}/contents/{path}")
+        identifier = f"{owner}/{repo}/{path}"
+        if identifier not in self._downloaded_paths:
+            if len(self._downloaded_paths) >= self._max_file_downloads:
+                raise GitHubError(
+                    f"GitHub file download limit exhausted ({self._max_file_downloads})"
+                )
+            self._downloaded_paths.add(identifier)
+        data = await self.get_json(f"repos/{owner}/{repo}/contents/{path}")
+        return self._validate_file(data, path)
+
+    def _validate_file(self, data: Any, path: str) -> dict[str, Any]:
+        if not isinstance(data, dict):
+            raise GitHubError(f"Expected file metadata for {path}")
+        declared_size = int(data.get("size") or 0)
+        content = data.get("content")
+        try:
+            decoded_size = (
+                len(base64.b64decode(content))
+                if data.get("encoding") == "base64" and isinstance(content, str)
+                else 0
+            )
+        except ValueError as exc:
+            raise GitHubError(f"GitHub file {path} contained invalid base64") from exc
+        if max(declared_size, decoded_size) > self._max_file_bytes:
+            raise GitHubError(
+                f"GitHub file {path} exceeded configured {self._max_file_bytes} byte limit"
+            )
+        return data
+
+    async def languages(self, owner: str, repo: str) -> dict[str, int]:
+        data = await self.get_json(f"repos/{owner}/{repo}/languages")
+        return data if isinstance(data, dict) else {}
+
+    async def readme(self, owner: str, repo: str) -> dict[str, Any]:
+        identifier = f"{owner}/{repo}/README"
+        if identifier not in self._downloaded_paths:
+            if len(self._downloaded_paths) >= self._max_file_downloads:
+                raise GitHubError(
+                    f"GitHub file download limit exhausted ({self._max_file_downloads})"
+                )
+            self._downloaded_paths.add(identifier)
+        data = await self.get_json(f"repos/{owner}/{repo}/readme")
+        return self._validate_file(data, "README")
 
     async def list_json(
-        self, owner: str, repo: str, resource: str, *, per_page: int = 100
+        self,
+        owner: str,
+        repo: str,
+        resource: str,
+        *,
+        per_page: int = 100,
+        params: dict[str, str | int] | None = None,
     ) -> list[dict[str, Any]]:
         page = 1
         values: list[dict[str, Any]] = []
         while True:
             data = await self.get_json(
                 f"repos/{owner}/{repo}/{resource}",
-                params={"per_page": min(per_page, 100), "page": page},
+                params={
+                    **(params or {}),
+                    "per_page": min(per_page, 100),
+                    "page": page,
+                },
             )
             if not isinstance(data, list):
                 raise GitHubError(f"Expected a list from GitHub {resource} endpoint")
@@ -165,6 +238,30 @@ class GitHubClient:
             if len(data) < min(per_page, 100):
                 return values
             page += 1
+
+    def _cache_path(self, key: str) -> Path:
+        return self._cache_dir / f"{hashlib.sha256(key.encode()).hexdigest()}.json"
+
+    def _read_cache(self, key: str) -> GitHubCacheEntry | None:
+        try:
+            payload = json.loads(self._cache_path(key).read_text(encoding="utf-8"))
+            entry = GitHubCacheEntry(
+                payload["data"], payload.get("etag"), float(payload["expires"])
+            )
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        # Preserve stale entries so their ETag can avoid another payload transfer.
+        return entry
+
+    def _write_cache(self, key: str, entry: GitHubCacheEntry) -> None:
+        payload = {"expires": entry.expires_at, "etag": entry.etag, "data": entry.data}
+        path = self._cache_path(key)
+        try:
+            path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+            path.chmod(0o600)
+        except OSError:
+            # A cache is an optimization; inability to persist it must not fail analysis.
+            return
 
     @staticmethod
     def _error_message(response: httpx.Response) -> str:

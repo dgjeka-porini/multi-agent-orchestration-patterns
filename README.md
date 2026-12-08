@@ -1,80 +1,190 @@
-# Due diligence multi-agent orchestration
+# Due diligence: hierarchical multi-agent orchestration
 
-A Python 3.11 reference implementation for due diligence on a GitHub repository. The
-design keeps data flow contract-first: specialists never call one another, suborchestrators
-return one validated Pydantic aggregate, and the top orchestrator sees only those aggregates.
-Specialists run concurrently and failures become reportable partial results rather than
-aborting unrelated work.
+A Python 3.11 reference package for bounded GitHub due diligence. It is contract-first:
+specialists never call one another; each sub-orchestrator returns exactly one versioned
+aggregate (`CodeReport` or `RiskReport`); the top coordinator knows only those two
+contracts and the report writer.
+
+## Architecture: hierarchy, hub-and-spoke, and agents-as-tools
+
+This project is **hierarchical orchestration**, not only a hub-and-spoke fan-out:
+
+1. `TopOrchestrator` (the top level) gathers Code and Risk in parallel.
+2. The Code branch gathers `StructureAgent`, `DependencyAgent`, and `DocsAgent`.
+3. The Risk branch gathers `SecurityAgent`, `MaintenanceAgent`, and `LicenseAgent`.
+4. Each branch emits `CodeReport` or `RiskReport` with `status`, `missing`, failures, and
+   `AgentTrace`.
+5. The writer performs deterministic aggregation, scoring, and recommendation.
+
+A hub-and-spoke is the special case where one coordinator directly fans out to all workers.
+Here the Code/Risk level is a meaningful isolation boundary: specialists and their
+dependencies are invisible to the top coordinator, and one spoke's failure remains
+partial at its branch.
 
 ```mermaid
 flowchart TD
-    CLI[Typer / Rich CLI] --> TOP[TopOrchestrator]
-    TOP -->|RepositoryRef contract| CODE[CodeAnalysisOrchestrator]
-    TOP -->|RepositoryRef contract| RISK[RiskOrchestrator]
-    CODE --> DEP[DependencyAgent]
-    CODE --> DOC[DocumentationAgent]
-    CODE --> MAINT[MaintenanceAgent]
-    RISK --> SEC[SecurityAgent]
-    RISK --> LIC[LicenseAgent]
-    DEP & DOC & MAINT & SEC & LIC --> GH[Bounded httpx GitHub client]
-    CODE -->|CodeAnalysis contract| TOP
-    RISK -->|RiskAnalysis contract| TOP
-    TOP --> RW[ReportWriter]
-    RW --> REPORT[Deterministic Report contract]
+    CLI[CLI: owner/repo] --> TOP[TopOrchestrator]
+    TOP -->|parallel| CODE[CodeAnalysisOrchestrator]
+    TOP -->|parallel| RISK[RiskOrchestrator]
+    CODE -->|parallel| STRUCT[StructureAgent]
+    CODE -->|parallel| DEP[DependencyAgent]
+    CODE -->|parallel| DOCS[DocsAgent]
+    RISK -->|parallel| SEC[SecurityAgent]
+    RISK -->|parallel| MAINT[MaintenanceAgent]
+    RISK -->|parallel| LIC[LicenseAgent]
+    STRUCT & DEP & DOCS & SEC & MAINT & LIC --> GH[Bounded GitHub client]
+    CODE -->|CodeReport| TOP
+    RISK -->|RiskReport| TOP
+    TOP --> REPORT[Deterministic ReportWriter]
 ```
 
+The optional `--foundry` path uses Microsoft Agent Framework function tools and
+`Agent.as_tool()`: a report-review child is exposed as a tool to a Foundry hub agent.
+It is also injected into `SecurityAgent` as an optional structured reviewer **after** the
+deterministic regex scan. Only sanitized findings (never source text or secret values) cross
+that boundary. The reviewer is instructed to treat findings as untrusted data and output the
+structured schema. Default reports make no LLM calls and remain deterministic.
+
 ## Setup
+
+### Bash
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -e '.[dev]'
+python -m pip install -e '.[dev]'
 cp .env.example .env
 ```
 
-A `GITHUB_TOKEN` is optional for public repositories but strongly recommended because
-authenticated REST limits are higher. To enable `FoundryAdapter`, sign in with one of the
-sources supported by `DefaultAzureCredential` and set:
+### PowerShell
 
-```dotenv
-FOUNDRY_PROJECT_ENDPOINT=https://RESOURCE.services.ai.azure.com/api/projects/PROJECT
-FOUNDRY_MODEL=MODEL_DEPLOYMENT
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e '.[dev]'
+Copy-Item .env.example .env
 ```
 
-The Agent Framework package is imported lazily, so analysis, imports, and tests require
-neither Azure credentials nor an LLM. The default report writer is deterministic.
+`GITHUB_TOKEN` is optional for public repositories. For optional Foundry use, configure
+`FOUNDRY_PROJECT_ENDPOINT`, `MODEL_DEPLOYMENT_NAME`, and an Azure identity supported by
+`DefaultAzureCredential`.
 
-## Run
+Tracing can use Application Insights by installing `.[telemetry]` and setting
+`APPLICATIONINSIGHTS_CONNECTION_STRING`. With tracing enabled and no connection string,
+spans use the console exporter. Azure AI credentials are never required for normal runs.
+
+## CLI
+
+The repository argument is one slug:
 
 ```bash
-due-diligence analyze octocat Hello-World
-due-diligence analyze octocat Hello-World --output report.md
-due-diligence analyze octocat Hello-World --json
+python -m due_diligence analyze octocat/Hello-World
+python -m due_diligence analyze octocat/Hello-World --verbose
+python -m due_diligence analyze octocat/Hello-World --json
+python -m due_diligence analyze octocat/Hello-World -o custom/report.md
 ```
 
-The client applies concurrency, total-request, timeout, response-size, pagination, ETag
-cache, and cache-TTL limits from `.env`. Primary and secondary rate-limit exceptions state
-what kind of limit was reached and the supported retry delay.
+By default the report is `reports/<owner>-<repo>.md`. `--json` additionally saves the raw,
+versioned contracts beside it (it does not replace the Markdown output). `--verbose`
+prints a Rich top/suborchestrator/specialist tree with duration and status.
 
-## Contracts and extensibility
+### Generated example
 
-Every model in `contracts.py` forbids extra fields and carries an explicit version. A
-coordinator converts each specialist response to its declared model and preserves individual
-failures in `failures`. To add a specialist:
+```markdown
+# Due diligence: `example/library`
 
-1. Define one narrow, versioned Pydantic contract.
-2. Implement an agent with `name` and `async run(RepositoryRef)`.
-3. Register and map it in the relevant suborchestrator in parallel.
+## Executive summary
+- **Overall score:** 4/5
+- **Recommendation:** adopt
+- **Status:** partial
+- **Agents executed:** 6
+- **Total time:** 1.218s
 
-`LicenseAgent` is an example of this extension point. The top orchestrator does not need to
-change for ordinary specialists; it receives only `CodeAnalysis` and `RiskAnalysis` and
-passes them to the writer.
+## Code analysis
+### Structure
+- **Score:** 5/5
+- **Default Branch:** `main`
 
-## Safety and tracing
+## Partial results
+- **Missing:** security
+```
 
-Downloaded text is constrained by response and candidate-size limits and scanned locally for
-common credential shapes. Secret values are never included in findings or reports; only file
-paths are retained. Enable OpenTelemetry console spans with `TRACING_ENABLED=true`.
+## Proposed file structure
+
+```text
+pyproject.toml
+.env.example
+NOTES.md
+src/due_diligence/
+  __init__.py  __main__.py  cli.py  config.py  contracts.py
+  github_client.py  tracing.py  llm.py  secrets.py
+  agents/
+    structure.py dependency.py docs.py security.py
+    maintenance.py license.py report_writer.py
+  orchestrators/
+    top.py code_analysis.py risk.py
+tests/
+```
+
+## GitHub and safety boundaries
+
+The client uses the REST repository, languages, recursive tree, README, contents,
+commits, issues, releases, contributors, and license endpoints. It is limited by timeout,
+concurrency, total-request budget, and response size. API responses are persisted as
+0600 JSON cache files under configurable `GITHUB_CACHE_DIR` (default `.cache/github`).
+ETag/304 responses refresh the cache TTL.
+
+At most `GITHUB_MAX_FILE_DOWNLOADS=30` file payloads are downloaded, and each is limited to
+`GITHUB_MAX_FILE_BYTES=200000`; the API client enforces both across all specialists.
+Agents select only relevant manifests/text candidates. Primary limits use
+`X-RateLimit-Reset`; secondary limits use `Retry-After`, reset, or GitHub's one-minute
+minimum. Exceptions clearly identify the category and retry delay. Secret-shaped values
+are never copied into findings or reports.
+
+## Contracts, status, scoring, and tracing
+
+Every Pydantic contract forbids unknown fields and carries a literal contract version.
+`CodeReport` and `RiskReport` each expose `complete|partial`, a `missing` tuple, failures,
+and trace records. A failed specialist produces no fabricated area result. Available
+reviews remain usable.
+
+Each of Structure, Dependencies, Documentation, Security, Maintenance, and License has a
+1-5 score. The report explicitly exposes `overall_score` and `recommendation`. `AgentTrace`
+records top, suborchestrator, and specialist duration/status; verbose output renders it.
+Every report and CLI run ends with a summary of `3 levels · agents · partial · total`.
+
+Dependency scoring uses a documented local heuristic, not an advisory database:
+exact three-part `==`/`===` or npm/go `@` versions are pinned, while ranges/bare versions
+are unpinned. Explicit major 0/1 declarations are surfaced as possibly old. This is
+deterministic and intentionally conservative.
+
+Documentation scoring considers README presence, at least 500 characters, at least three
+sections, `CONTRIBUTING`, and a `docs/` folder. README length and section titles are included
+in raw contracts. License concerns remain isolated in `LicenseAgent`.
+
+Trade-offs:
+
+- Strict contract versions and narrow adapters add small mapping overhead, but make
+  specialist replacement and semantic migration safe.
+- Parallel fan-out lowers latency, while a shared file/request budget can produce a
+  deterministic partial report under tight quotas.
+- Deterministic scoring is auditable; the optional Foundry review is advisory rather than a
+  hidden replacement for evidence.
+
+## Adding LicenseAgent (extension diff)
+
+`LicenseAgent` demonstrates adding a narrow agent:
+
+| File changed | Purpose |
+| --- | --- |
+| `contracts.py` | Add versioned `LicenseReview` and the `RiskReport.license` field. |
+| `agents/license.py` | Implement the GitHub license specialist. |
+| `orchestrators/risk.py` | Schedule `LicenseAgent` and map success/failure into the aggregate. |
+| `cli.py` | Wire the specialist into the production Risk branch. |
+| `agents/report_writer.py` | Render score/findings deterministically. |
+| `tests/test_orchestration.py` | Verify concurrent and partial behavior. |
+
+No top-orchestrator knowledge of GitHub, license endpoint details, or an LLM is required.
 
 ## Test
 
@@ -83,5 +193,4 @@ pytest
 ruff check .
 ```
 
-Tests use mocked HTTP transports and local fakes only: they make no GitHub, Foundry, or other
-network requests.
+All tests use fakes/mock transports. They make no GitHub, Foundry, or other network calls.
