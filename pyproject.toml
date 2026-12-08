@@ -27,6 +27,7 @@ dev = [
     "ruff>=0.14.5",
 ]
 otel = [
+    "azure-monitor-opentelemetry>=1.8.10,<2",
     "opentelemetry-exporter-otlp-proto-grpc>=1.38.0",
     "opentelemetry-sdk>=1.38.0",
 ]

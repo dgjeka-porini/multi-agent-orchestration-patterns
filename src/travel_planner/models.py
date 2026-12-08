@@ -93,6 +93,17 @@ class ResearchResult(BaseModel):
     failures: list[SpokeFailure] = Field(default_factory=list)
 
 
+class TraceEventRecord(BaseModel):
+    """Serializable detail for one verbose trace event."""
+
+    kind: str
+    name: str
+    arguments: dict[str, object] = Field(default_factory=dict)
+    duration_seconds: float
+    result: str | None = None
+    error: str | None = None
+
+
 class TraceSummary(BaseModel):
     """Runtime summary displayed after a plan."""
 
@@ -103,6 +114,7 @@ class TraceSummary(BaseModel):
     input_tokens: int | None = None
     output_tokens: int | None = None
     failures: list[SpokeFailure] = Field(default_factory=list)
+    events: list[TraceEventRecord] = Field(default_factory=list)
 
 
 class PlanResult(BaseModel):
@@ -112,4 +124,3 @@ class PlanResult(BaseModel):
     budget: BudgetReport | None = None
     research: ResearchResult
     trace: TraceSummary
-

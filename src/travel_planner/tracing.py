@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from time import perf_counter
 from typing import Any
 
-from travel_planner.models import SpokeFailure, TraceSummary
+from travel_planner.models import SpokeFailure, TraceEventRecord, TraceSummary
+
+LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -82,5 +85,50 @@ class TraceRecorder:
             input_tokens=self._input_tokens or None,
             output_tokens=self._output_tokens or None,
             failures=failures or [],
+            events=[
+                TraceEventRecord(
+                    kind=event.kind,
+                    name=event.name,
+                    arguments=event.arguments,
+                    duration_seconds=event.duration_seconds,
+                    result=_stringify(event.result),
+                    error=event.error,
+                )
+                for event in self.events
+            ],
         )
 
+
+def _stringify(value: Any) -> str | None:
+    if value is None:
+        return None
+    if hasattr(value, "model_dump_json"):
+        return str(value.model_dump_json())
+    return str(value)
+
+
+def configure_observability(
+    verbose: bool = False, application_insights_connection_string: str | None = None
+) -> None:
+    """Enable framework OpenTelemetry providers and console export when asked."""
+    try:
+        from agent_framework.observability import configure_otel_providers
+
+        configure_otel_providers(
+            service_name="travel-planner",
+            enable_console_exporters=verbose,
+        )
+    except (ImportError, RuntimeError) as error:
+        LOGGER.debug("OpenTelemetry setup was skipped: %s", error)
+    if not application_insights_connection_string:
+        return
+    try:
+        from agent_framework.observability import enable_instrumentation
+        from azure.monitor.opentelemetry import configure_azure_monitor
+
+        configure_azure_monitor(
+            connection_string=application_insights_connection_string
+        )
+        enable_instrumentation(enable_message_events=False)
+    except (ImportError, RuntimeError) as error:
+        LOGGER.warning("Application Insights setup was skipped: %s", error)
