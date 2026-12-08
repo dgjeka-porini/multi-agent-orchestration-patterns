@@ -1,0 +1,54 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "travel-planner"
+version = "0.1.0"
+description = "Hub-and-spoke travel planner built with Microsoft Agent Framework."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "agent-framework-foundry>=2.0.0,<3",
+    "azure-identity>=1.25.1",
+    "httpx>=0.28.1",
+    "pydantic>=2.12.4",
+    "pydantic-settings>=2.12.0",
+    "python-dotenv>=1.2.1",
+    "rich>=14.2.0",
+    "typer>=0.20.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.0.1",
+    "pytest-asyncio>=1.3.0",
+    "respx>=0.22.0",
+    "ruff>=0.14.5",
+]
+otel = [
+    "azure-monitor-opentelemetry>=1.8.10,<2",
+    "opentelemetry-exporter-otlp-proto-grpc>=1.38.0",
+    "opentelemetry-sdk>=1.38.0",
+]
+
+[project.scripts]
+travel-planner = "travel_planner.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/travel_planner"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"data/cost_profiles.json" = "travel_planner/data/cost_profiles.json"
+
+[tool.pytest.ini_options]
+addopts = "-q"
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
