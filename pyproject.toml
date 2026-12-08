@@ -37,6 +37,9 @@ travel-planner = "travel_planner.cli:app"
 [tool.hatch.build.targets.wheel]
 packages = ["src/travel_planner"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"data/cost_profiles.json" = "travel_planner/data/cost_profiles.json"
+
 [tool.pytest.ini_options]
 addopts = "-q"
 asyncio_mode = "auto"
