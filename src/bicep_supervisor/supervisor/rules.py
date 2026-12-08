@@ -1,8 +1,8 @@
 """Deterministic security and configuration checks for Bicep."""
 
+import re
 from collections.abc import Callable
 from pathlib import Path
-import re
 
 from ..models import CheckResult, Severity
 
@@ -30,7 +30,7 @@ def no_hardcoded_secrets(code: str) -> CheckResult:
         r"""(?imx)
         \b(?P<name>[A-Za-z0-9_]*(?:password|secret|connectionstring|accesskey)
         [A-Za-z0-9_]*)\b
-        \s*(?::|=)\s*
+        \s*(?:string\s*)?(?::|=)\s*
         ['"]
         """,
     )
@@ -111,4 +111,3 @@ def read_and_validate_path(path: Path) -> str:
     if path.suffix.lower() != ".bicep":
         raise ValueError("Validation input must be a .bicep file.")
     return path.read_text(encoding="utf-8")
-

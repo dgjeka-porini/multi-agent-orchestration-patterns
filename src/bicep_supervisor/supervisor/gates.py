@@ -15,7 +15,8 @@ def run_rule_gate(path: Path, compiler: BicepCLI | None = None) -> list[CheckRes
         name="bicep-build",
         passed=output.passed,
         severity=Severity.ERROR,
-        message=output.message or ("Bicep compilation succeeded." if output.passed else "Build failed."),
+        message=output.message
+        or ("Bicep compilation succeeded." if output.passed else "Build failed."),
     )
     return [compile_result, *run_regex_rules(source)]
 
@@ -28,4 +29,3 @@ def gate_passed(results: list[CheckResult]) -> bool:
 def judge_passed(verdict: JudgeVerdict | None, *, skipped: bool = False) -> bool:
     """Return true for a passing verdict or an intentionally skipped judge."""
     return skipped or (verdict is not None and verdict.passed)
-

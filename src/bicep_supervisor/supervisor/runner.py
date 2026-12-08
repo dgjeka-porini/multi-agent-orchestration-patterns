@@ -1,8 +1,8 @@
 """Stateful maker-checker iteration loop."""
 
 import asyncio
-from hashlib import sha256
 import json
+from hashlib import sha256
 from pathlib import Path
 from time import perf_counter
 from typing import Protocol
@@ -143,6 +143,8 @@ class Supervisor:
                 self._write_final(output_dir, generated)
                 return output_dir
             if decision == Decision.ESCALATE:
+                if attempt >= hard_limit:
+                    break
                 action, human_feedback = self.escalation(generated.bicep, feedback or "")
                 if action == "approve" and attempt >= max_attempts:
                     self._write_final(output_dir, generated)
@@ -170,4 +172,3 @@ class Supervisor:
 def run_generate(supervisor: Supervisor, **kwargs: object) -> Path:
     """Synchronous bridge used by Typer."""
     return asyncio.run(supervisor.generate(**kwargs))
-

@@ -25,23 +25,22 @@ class JudgeAgent:
         """Return a structured verdict for generated Bicep."""
         credential = DefaultAzureCredential()
         try:
-            async with FoundryChatClient(
+            async with (
+                FoundryChatClient(
                 project_endpoint=self.settings.foundry_project_endpoint,
                 model=self.settings.judge_deployment,
                 credential=credential,
-            ) as client:
-                async with (
-                    Agent(client=client, instructions=JUDGE_INSTRUCTIONS) as agent,
-                    MCPStreamableHTTPTool(name="Microsoft Learn MCP", url=LEARN_MCP_URL) as tool,
-                ):
-                    response = await agent.run(
-                        f"Request:\n{request}\n\nBicep:\n{code}",
-                        tools=tool,
-                        options={"response_format": JudgeVerdict},
-                    )
-                    if not isinstance(response.value, JudgeVerdict):
-                        raise RuntimeError("Judge returned no structured verdict.")
-                    return response.value
+            ) as client, Agent(client=client, instructions=JUDGE_INSTRUCTIONS) as agent,
+                MCPStreamableHTTPTool(name="Microsoft Learn MCP", url=LEARN_MCP_URL) as tool,
+            ):
+                response = await agent.run(
+                    f"Request:\n{request}\n\nBicep:\n{code}",
+                    tools=tool,
+                    options={"response_format": JudgeVerdict},
+                )
+                if not isinstance(response.value, JudgeVerdict):
+                    raise RuntimeError("Judge returned no structured verdict.")
+                return response.value
         finally:
             credential.close()
 

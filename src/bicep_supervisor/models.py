@@ -1,6 +1,6 @@
 """Shared data models for the supervisor workflow."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
@@ -65,5 +65,4 @@ class IterationRecord(BaseModel):
     feedback_sent: str | None
     duration_seconds: float
     tokens: dict[str, Any] | None = None
-    started_at: datetime = Field(default_factory=datetime.utcnow)
-
+    started_at: datetime = Field(default_factory=lambda: datetime.now(UTC))

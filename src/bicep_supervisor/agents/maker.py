@@ -41,14 +41,13 @@ class MakerAgent:
                 project_endpoint=self.settings.foundry_project_endpoint,
                 model=self.settings.model_deployment_name,
                 credential=credential,
-            ) as client:
-                async with Agent(client=client, instructions=MAKER_INSTRUCTIONS) as agent:
-                    response = await agent.run(
-                        prompt, options={"response_format": MakerOutput}
-                    )
-                    if not isinstance(response.value, MakerOutput):
-                        raise RuntimeError("Maker returned no structured Bicep output.")
-                    return response.value
+            ) as client, Agent(client=client, instructions=MAKER_INSTRUCTIONS) as agent:
+                response = await agent.run(
+                    prompt, options={"response_format": MakerOutput}
+                )
+                if not isinstance(response.value, MakerOutput):
+                    raise RuntimeError("Maker returned no structured Bicep output.")
+                return response.value
         finally:
             credential.close()
 

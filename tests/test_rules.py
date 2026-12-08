@@ -6,6 +6,7 @@ import pytest
 
 from bicep_supervisor.supervisor.rules import (
     RULES,
+    explicit_public_network_access,
     no_hardcoded_locations,
     no_hardcoded_secrets,
     secure_secret_params,
@@ -55,3 +56,17 @@ def test_secure_parameter_rule(code: str, expected: bool) -> None:
 def test_secret_rule_ignores_param_reference() -> None:
     assert no_hardcoded_secrets("secretValue: secretParam").passed
 
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        (
+            "resource app 'Microsoft.Web/sites@2023-12-01' = {\n"
+            " properties: { publicNetworkAccess: 'Disabled' }\n}",
+            True,
+        ),
+        ("resource app 'Microsoft.Web/sites@2023-12-01' = {\nname: 'app'\n}", False),
+    ],
+)
+def test_public_network_rule(code: str, expected: bool) -> None:
+    assert explicit_public_network_access(code).passed is expected
