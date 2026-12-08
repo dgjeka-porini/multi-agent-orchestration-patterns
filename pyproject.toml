@@ -1,0 +1,41 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "bicep-supervisor"
+version = "0.1.0"
+description = "Maker-checker CLI demo for generating and validating Azure Bicep."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "agent-framework-foundry",
+  "azure-identity",
+  "pydantic>=2.7",
+  "python-dotenv",
+  "rich",
+  "typer>=0.12",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest",
+  "ruff",
+]
+
+[project.scripts]
+bicep-supervisor = "bicep_supervisor.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bicep_supervisor"]
+
+[tool.pytest.ini_options]
+addopts = "-q"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
