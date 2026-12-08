@@ -180,10 +180,6 @@ dmypy.json
 # Pyre type checker
 .pyre/
 
-# Generated demo output and local configuration
-output/
-.env
-
 # pytype static type analyzer
 .pytype/
 
